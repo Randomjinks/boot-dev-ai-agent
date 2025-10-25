@@ -7,6 +7,7 @@ from functions.get_files_info import schema_get_files_info
 from functions.get_file_content import schema_get_file_content
 from functions.run_python_file import schema_run_python_file
 from functions.write_file import schema_write_file
+from functions.call_function import call_function
 
 
 def main():
@@ -45,7 +46,22 @@ def main():
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
     ]
 
-    generate_content(client, messages, verbose, available_functions)
+    for i in range(20):
+        try:
+            response = generate_content(client, messages, verbose, available_functions)
+
+            if response and getattr(response, "function_calls", None):
+                continue
+
+            if response and response.text:
+                print("Final response:")
+                print(response.text)
+                break
+
+        except Exception as e:
+            print (f"Error: {e}")
+            break
+        
 
 
 def generate_content(client, messages, verbose, available_functions):
@@ -69,15 +85,38 @@ def generate_content(client, messages, verbose, available_functions):
         config=types.GenerateContentConfig(tools=[available_functions], system_instruction=system_prompt),
     )
 
+    for candidate in response.candidates:
+        messages.append(candidate.content)
+
     if verbose:
         print("Prompt tokens:", response.usage_metadata.prompt_token_count)
         print("Response tokens:", response.usage_metadata.candidates_token_count)
     if response.function_calls:
         for function_call_part in response.function_calls:
             print (f"Calling function: {function_call_part.name}({function_call_part.args})")
-    else:
-        print("Response:")
-        print(response.text)
+            function_call_result = call_function(function_call_part, verbose)
+
+            if not getattr(function_call_result, "parts", None) or len(function_call_result.parts) == 0:
+                raise RuntimeError("Tool call returned no parts")
+
+            part0 = function_call_result.parts[0]
+
+            if not getattr(part0, "function_response", None) or not getattr(part0.function_response, "response", None):
+                raise RuntimeError("Tool call missing function_response.response")
+            
+            if verbose:
+                print(f"-> {function_call_result.parts[0].function_response.response}")
+
+            messages.append(
+                types.Content(
+                    role="user",
+                    parts=function_call_result.parts,  # includes the function_response
+                )
+            )
+
+    return response
+
+    
 
 
 if __name__ == "__main__":
