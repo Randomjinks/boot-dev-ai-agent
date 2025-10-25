@@ -116,8 +116,6 @@ def generate_content(client, messages, verbose, available_functions):
 
     return response
 
-    
-
 
 if __name__ == "__main__":
     main()
